@@ -62,7 +62,11 @@
   const hdr = tok => ({ apikey: CFG.supabaseAnonKey, 'Content-Type': 'application/json', ...(tok ? { Authorization: `Bearer ${tok}` } : {}) });
   async function json(res) {
     const b = await res.json().catch(() => ({}));
-    if (!res.ok) { const e = new Error(b.msg || b.message || b.error_description || b.error || `Error ${res.status}`); e.status = res.status; throw e; }
+    if (!res.ok) {
+      let m = b.msg || b.message || b.error_description || b.error || `Error ${res.status}`;
+      if (/after \d+ seconds|rate limit/i.test(m)) m = 'A code was just sent to this email. Check your inbox and Spam folder.';
+      const e = new Error(m); e.status = res.status; throw e;
+    }
     return b;
   }
   async function token() {
@@ -103,7 +107,6 @@
     if (creating && pass !== $('lgPass2').value) return ($('lgErr').textContent = 'Passwords do not match.');
     const code = $('lgCode').value.trim().toUpperCase();
     if (creating && !code) return ($('lgErr').textContent = 'Enter the Admin setup code.');
-    if (Date.now() < lockedUntil) return ($('lgErr').textContent = `Too many wrong tries. Wait ${Math.ceil((lockedUntil - Date.now()) / 1000)} seconds.`);
     $('lgBtn').disabled = true; $('lgErr').textContent = '';
     try {
       if (creating) {
@@ -119,11 +122,44 @@
       }
       await enter();
     } catch (x) {
-      if (++failedTries >= 5) { lockedUntil = Date.now() + 60000 * Math.min(failedTries - 4, 15); }
-      $('lgErr').textContent = /invalid login/i.test(x.message) ? 'Wrong email or password.' : /banned/i.test(x.message) ? 'This account is blocked.' : x.message;
+      $('lgErr').textContent = /invalid login/i.test(x.message) ? 'Wrong email or password. Tap "Forgot password?" to set a new one.' : /banned/i.test(x.message) ? 'This account is blocked.' : x.message;
     } finally { $('lgBtn').disabled = false; }
   };
-  let failedTries = 0, lockedUntil = 0;
+
+  /* ---------------- forgot password (6-digit email code) ---------------- */
+  let fpSent = false;
+  function showForgot(on) {
+    $('loginForm').hidden = on; $('fpForm').hidden = !on; $('lgToggle').parentElement.hidden = on;
+    $('lgForgot').textContent = on ? 'Back to sign in' : 'Forgot password?';
+    $('loginSub').textContent = on ? 'Enter your admin email. We will email you a 6-digit code.' : 'Sign in with your admin account.';
+    fpSent = false; $('fpStep2').hidden = true; $('fpBtn').textContent = 'Send code'; $('lgErr').textContent = '';
+    if (on) $('fpEmail').value = $('lgEmail').value;
+  }
+  $('lgForgot').onclick = e => { e.preventDefault(); if (creating) $('lgToggle').click(); showForgot($('fpForm').hidden); };
+  $('fpForm').onsubmit = async e => {
+    e.preventDefault();
+    const email = $('fpEmail').value.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return ($('lgErr').textContent = 'Enter a valid email.');
+    $('fpBtn').disabled = true; $('lgErr').textContent = '';
+    try {
+      if (!fpSent) {
+        await json(await fetch(`${BASE}/auth/v1/recover`, { method: 'POST', headers: hdr(), body: JSON.stringify({ email }) }));
+        fpSent = true; $('fpStep2').hidden = false; $('fpBtn').textContent = 'Save new password';
+        $('loginSub').textContent = 'Code sent. Check your inbox (and Spam), then set a new password.';
+        return;
+      }
+      const code = $('fpCode').value.trim(), np = $('fpPass').value;
+      if (!/^\d{6}$/.test(code)) throw new Error('Enter the 6-digit code from your email.');
+      if (np.length < 8) throw new Error('Password must be at least 8 characters.');
+      if (np !== $('fpPass2').value) throw new Error('Passwords do not match.');
+      const r = await json(await fetch(`${BASE}/auth/v1/verify`, { method: 'POST', headers: hdr(), body: JSON.stringify({ type: 'recovery', email, token: code }) }));
+      setSession(r);
+      await json(await fetch(`${BASE}/auth/v1/user`, { method: 'PUT', headers: hdr(await token()), body: JSON.stringify({ password: np }) }));
+      showForgot(false); toast('Password changed'); await enter();
+    } catch (x) {
+      $('lgErr').textContent = /expired|invalid|otp/i.test(x.message) ? 'That code is wrong or expired. Tap Back to sign in, then Forgot password again.' : x.message;
+    } finally { $('fpBtn').disabled = false; }
+  };
   async function signOut(msg) {
     clearTimeout(idleTimer);
     try { if (session) await fetch(`${BASE}/auth/v1/logout`, { method: 'POST', headers: hdr(await token()) }); } catch (e) { /* ignore */ }

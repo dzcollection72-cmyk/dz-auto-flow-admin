@@ -25,7 +25,17 @@
       <label id="lgCodeWrap" hidden>Admin setup code<input id="lgCode" autocomplete="off" placeholder="DZ-ADMIN-XXXX-XXXX-XXXX"></label>
       <button class="btn primary wide" id="lgBtn" type="submit">Sign in</button>
     </form>
+    <form id="fpForm" novalidate hidden>
+      <label>Email<input id="fpEmail" type="email" autocomplete="email" placeholder="you@gmail.com"></label>
+      <div id="fpStep2" hidden>
+        <label>6-digit code from your email<input id="fpCode" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="123456"></label>
+        <label>New password<input id="fpPass" type="password" autocomplete="new-password" placeholder="8+ characters"></label>
+        <label>Confirm new password<input id="fpPass2" type="password" autocomplete="new-password" placeholder="Type it again"></label>
+      </div>
+      <button class="btn primary wide" id="fpBtn" type="submit">Send code</button>
+    </form>
     <p class="err" id="lgErr"></p>
+    <p class="small muted" id="lgForgotRow"><a href="#" id="lgForgot">Forgot password?</a></p>
     <p class="small muted"><a href="#" id="lgToggle">First time? Create your admin account</a></p>
   </div>
 </section>
